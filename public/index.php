@@ -5,6 +5,7 @@ declare(strict_types=1);
 require __DIR__ . '/../vendor/autoload.php';
 
 use App\Database;
+use App\ReglesGestion;
 
 Flight::set('flight.views.path', __DIR__ . '/../views');
 
@@ -28,17 +29,55 @@ Flight::route('GET /', function (): void {
 
 Flight::route('POST /reserver', function (): void {
     $donnees = Flight::request()->data->getData();
+
     $client = trim((string) ($donnees['client'] ?? ''));
     $menu = trim((string) ($donnees['menu'] ?? ''));
-    $couverts = (int) ($donnees['couverts'] ?? 0);
+    $texteCouverts = trim((string) ($donnees['couverts'] ?? ''));
     $dateDebut = trim((string) ($donnees['date_debut'] ?? ''));
     $dateFin = trim((string) ($donnees['date_fin'] ?? ''));
-    $dateJour = trim((string) ($donnees['date_jour'] ?? '2026-03-02'));
+    $dateJour = trim((string) ($donnees['date_jour'] ?? ''));
+    $saisie = [
+        'client' => $donnees['client'] ?? '',
+        'menu' => $menu,
+        'couverts' => $texteCouverts,
+        'date_debut' => $dateDebut,
+        'date_fin' => $dateFin,
+    ];
 
     $pdo = Database::connexion();
+
+    // R1 : nom, couverts entiers et menu existant.
+    $stmtMenu = $pdo->prepare('SELECT prix FROM menus WHERE code = :code');
+    $stmtMenu->execute([':code' => $menu]);
+    $prixCouvert = $stmtMenu->fetchColumn();
+
+    if ($client === '' || mb_strlen($client, 'UTF-8') > 40
+        || !preg_match('/^[0-9]+$/', $texteCouverts)
+        || (int) $texteCouverts < 1 || (int) $texteCouverts > 50
+        || $prixCouvert === false) {
+        afficherPage('R1 : nom, couverts ou menu incorrect.', 'erreur', $saisie, $dateJour ?: '2026-03-02');
+        return;
+    }
+    $couverts = (int) $texteCouverts;
+
+    // R2 : format réel des dates, ordre et durée maximale de cinq jours.
+    $debut = ReglesGestion::dateValide($dateDebut);
+    $fin = ReglesGestion::dateValide($dateFin);
+    if ($debut === null || $fin === null || $dateFin < $dateDebut) {
+        afficherPage('R2 : dates invalides ou date de fin avant la date de début.', 'erreur', $saisie, $dateJour ?: '2026-03-02');
+        return;
+    }
+    $nombreJours = (int) $debut->diff($fin)->format('%a') + 1;
+    if ($nombreJours > 5) {
+        afficherPage('R2 : la réservation ne peut pas dépasser 5 jours.', 'erreur', $saisie, $dateJour ?: '2026-03-02');
+        return;
+    }
+
     $insert = $pdo->prepare(
-        "INSERT INTO reservations (client, menu, couverts, date_debut, date_fin, montant, statut, date_reservation)
-         VALUES (:client, :menu, :couverts, :date_debut, :date_fin, 0, 'confirmee', :date_reservation)"
+        "INSERT INTO reservations
+            (client, menu, couverts, date_debut, date_fin, montant, statut, date_reservation)
+         VALUES
+            (:client, :menu, :couverts, :date_debut, :date_fin, 0, 'confirmee', :date_reservation)"
     );
     $insert->execute([
         ':client' => $client,
@@ -46,10 +85,10 @@ Flight::route('POST /reserver', function (): void {
         ':couverts' => $couverts,
         ':date_debut' => $dateDebut,
         ':date_fin' => $dateFin,
-        ':date_reservation' => $dateJour,
+        ':date_reservation' => $dateJour ?: '2026-03-02',
     ]);
 
-    afficherPage('Réservation enregistrée.', 'succes', [], $dateJour);
+    afficherPage('Réservation confirmée.', 'succes', [], $dateJour ?: '2026-03-02');
 });
 
 Flight::start();
