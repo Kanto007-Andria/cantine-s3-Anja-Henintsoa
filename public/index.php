@@ -95,6 +95,7 @@ Flight::route('POST /reserver', function (): void {
                AND date_debut <= :jour
                AND date_fin >= :jour"
         );
+        
         $stmt->execute([':jour' => $date]);
         $dejaReserves = (int) $stmt->fetchColumn();
 
@@ -105,11 +106,19 @@ Flight::route('POST /reserver', function (): void {
         $jour = $jour->modify('+1 day');
     }
 
+     // R5, R6 et R7 : calcul en Ariary entiers.
+    $montant = ReglesGestion::calculerMontant(
+        $couverts,
+        $nombreJours,
+        (int) $prixCouvert,
+        $ecart
+    );
+
     $insert = $pdo->prepare(
         "INSERT INTO reservations
             (client, menu, couverts, date_debut, date_fin, montant, statut, date_reservation)
          VALUES
-            (:client, :menu, :couverts, :date_debut, :date_fin, 0, 'confirmee', :date_reservation)"
+            (:client, :menu, :couverts, :date_debut, :date_fin, :montant, 'confirmee', :date_reservation)"
     );
     $insert->execute([
         ':client' => $client,
@@ -117,11 +126,31 @@ Flight::route('POST /reserver', function (): void {
         ':couverts' => $couverts,
         ':date_debut' => $dateDebut,
         ':date_fin' => $dateFin,
-        ':date_reservation' => $dateJour ?: '2026-03-02',
+        ':montant' => $montant,
+        ':date_reservation' => $dateJour,
     ]);
 
-    afficherPage('Réservation confirmée.', 'succes', [], $dateJour ?: '2026-03-02');
+    afficherPage('Réservation confirmée. Montant à payer : ' . number_format($montant, 0, '', ' ') . ' Ar.', 'succes', [], $dateJour);
 });
+
+
+//     $insert = $pdo->prepare(
+//         "INSERT INTO reservations
+//             (client, menu, couverts, date_debut, date_fin, montant, statut, date_reservation)
+//          VALUES
+//             (:client, :menu, :couverts, :date_debut, :date_fin, 0, 'confirmee', :date_reservation)"
+//     );
+//     $insert->execute([
+//         ':client' => $client,
+//         ':menu' => $menu,
+//         ':couverts' => $couverts,
+//         ':date_debut' => $dateDebut,
+//         ':date_fin' => $dateFin,
+//         ':date_reservation' => $dateJour ?: '2026-03-02',
+//     ]);
+
+//     afficherPage('Réservation confirmée.', 'succes', [], $dateJour ?: '2026-03-02');
+// });
 
 
 
