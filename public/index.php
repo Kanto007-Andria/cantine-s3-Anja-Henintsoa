@@ -72,6 +72,38 @@ Flight::route('POST /reserver', function (): void {
         afficherPage('R2 : la réservation ne peut pas dépasser 5 jours.', 'erreur', $saisie, $dateJour ?: '2026-03-02');
         return;
     }
+        // R3 : la date du jour est fournie par le formulaire, jamais par l'horloge.
+    $jourReference = ReglesGestion::dateValide($dateJour);
+    if ($jourReference === null) {
+        afficherPage('R3 : date du jour invalide.', 'erreur', $saisie, $dateJour ?: '2026-03-02');
+        return;
+    }
+    $ecart = (int) $jourReference->diff($debut)->format('%r%a');
+    if ($ecart < 2) {
+        afficherPage('R3 : le premier jour doit être au moins 2 jours après la date du jour.', 'erreur', $saisie, $dateJour);
+        return;
+    }
+
+    // R4 : chaque jour doit respecter la capacité de 120 couverts.
+    $jour = $debut;
+    while ($jour <= $fin) {
+        $date = $jour->format('Y-m-d');
+        $stmt = $pdo->prepare(
+            "SELECT COALESCE(SUM(couverts), 0)
+             FROM reservations
+             WHERE statut = 'confirmee'
+               AND date_debut <= :jour
+               AND date_fin >= :jour"
+        );
+        $stmt->execute([':jour' => $date]);
+        $dejaReserves = (int) $stmt->fetchColumn();
+
+        if ($dejaReserves + $couverts > 120) {
+            afficherPage('R4 : capacité dépassée pour le ' . $date . '.', 'erreur', $saisie, $dateJour);
+            return;
+        }
+        $jour = $jour->modify('+1 day');
+    }
 
     $insert = $pdo->prepare(
         "INSERT INTO reservations
@@ -90,6 +122,8 @@ Flight::route('POST /reserver', function (): void {
 
     afficherPage('Réservation confirmée.', 'succes', [], $dateJour ?: '2026-03-02');
 });
+
+
 
 // R8 : annulation avec remboursement selon le nombre de jours restants.
 Flight::route('POST /annuler/@id', function (string $id): void {
