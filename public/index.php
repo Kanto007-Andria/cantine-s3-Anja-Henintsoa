@@ -91,4 +91,65 @@ Flight::route('POST /reserver', function (): void {
     afficherPage('Réservation confirmée.', 'succes', [], $dateJour ?: '2026-03-02');
 });
 
+// R8 : annulation avec remboursement selon le nombre de jours restants.
+Flight::route('POST /annuler/@id', function (string $id): void {
+    $donnees = Flight::request()->data->getData();
+    $dateJour = trim((string) ($donnees['date_jour'] ?? ''));
+    $jourReference = ReglesGestion::dateValide($dateJour);
+
+    if (!ctype_digit($id) || $jourReference === null) {
+        afficherPage('R8 : numéro ou date du jour invalide.', 'erreur', [], $dateJour ?: '2026-03-02');
+        return;
+    }
+
+    $pdo = Database::connexion();
+    $stmt = $pdo->prepare('SELECT * FROM reservations WHERE id = :id');
+    $stmt->execute([':id' => (int) $id]);
+    $reservation = $stmt->fetch();
+
+    if ($reservation === false || $reservation['statut'] === 'annulee') {
+        afficherPage('R8 : réservation inconnue ou déjà annulée.', 'erreur', [], $dateJour);
+        return;
+    }
+
+    $debut = ReglesGestion::dateValide($reservation['date_debut']);
+    $ecart = (int) $jourReference->diff($debut)->format('%r%a');
+
+    if ($ecart < 0) {
+        afficherPage('R8 : annulation refusée, la réservation a déjà commencé.', 'erreur', [], $dateJour);
+        return;
+    }
+
+    if ($ecart >= 7) {
+        $pourcentage = 100;
+    } elseif ($ecart >= 3) {
+        $pourcentage = 50;
+    } else {
+        $pourcentage = 0;
+    }
+
+    $remboursement = intdiv((int) $reservation['montant'] * $pourcentage, 100);
+
+    $update = $pdo->prepare(
+        "UPDATE reservations
+         SET statut = 'annulee',
+             date_annulation = :date_annulation,
+             remboursement = :remboursement
+         WHERE id = :id"
+    );
+    $update->execute([
+        ':date_annulation' => $dateJour,
+        ':remboursement' => $remboursement,
+        ':id' => (int) $id,
+    ]);
+
+    afficherPage(
+        'Annulation enregistrée. Remboursement : ' . number_format($remboursement, 0, '', ' ')
+            . ' Ar (' . $pourcentage . ' %).',
+        'succes',
+        [],
+        $dateJour
+    );
+});
+
 Flight::start();
